@@ -52,6 +52,7 @@ import {
 } from "./utils/worldLoadingScreen";
 import worldLoadingIcon from "./icons/desktop.png?inline";
 import { createWorldLoadTimeStore } from "./utils/worldLoadTimes";
+import { worldServerSelectScript } from "./utils/serverSelectButton";
 import { showGraphicsRestartCountdown } from "./utils/graphicsRestartDialog";
 import {
   confirmLostCanvas,
@@ -2800,6 +2801,11 @@ function createWindow(options: CreateWindowOptions = {}): BrowserWindow {
     win.webContents.getUserAgent().replace("Electron", ""),
   );
   win.webContents.on("dom-ready", () => {
+    if (isFoundryGameUrl(win.webContents.getURL())) {
+      void win.webContents
+        .executeJavaScript(worldServerSelectScript)
+        .catch(() => {}); // The document may have navigated away.
+    }
     showWorldLoadingOverlay(win, options.graphicsRecovery);
     if (options.graphicsRecovery && recoveryLaunch) {
       const url = URL.parse(win.webContents.getURL());
@@ -2984,7 +2990,7 @@ function createWindow(options: CreateWindowOptions = {}): BrowserWindow {
     });
   }
 
-  // Inject Server button on /game page
+  // Track the world loading overlay across navigations.
   win.webContents.on("did-start-navigation", (e) => {
     if (e.isSameDocument) return;
     if (e.url.startsWith("about")) return;
@@ -3004,50 +3010,6 @@ function createWindow(options: CreateWindowOptions = {}): BrowserWindow {
       windowsData[webContentsId].hostedService = hostedService;
       windowsData[webContentsId].hostedServiceUrl = e.url;
       closeWorldLoadingOverlay(webContentsId);
-    }
-
-    if (e.url.endsWith("/game")) {
-      console.log("[FVTT Client] Navigation detected: /game");
-
-      win.webContents.executeJavaScript(`
-                console.log("[FVTT Client] Injecting script for /game...");
-    
-                async function waitForFoundryReady() {
-                    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-                    while (typeof Hooks === "undefined" || typeof ui === "undefined") {
-                        console.log("[FVTT Client] Waiting for Foundry...");
-                        await wait(100);
-                    }
-    
-                    console.log("[FVTT Client] Foundry ready, setting up Return button.");
-                        Hooks.on('renderSettings', (settings, htmlElement) => {
-                            const html = $(htmlElement);
-                            const majorVersion = Number(game.version?.split(".")[0] ?? 0);
-  
-                            if (majorVersion >= 13) {
-                                const serverSelectButton = $(\`
-                                <a class="button">
-                                <i class="fas fa-server" inert></i> Return to Server Select</a>
-                                \`);
-                                serverSelectButton.on('click', () => window.api.returnToServerSelect());
-                                html.find("section.access.flexcol").append(serverSelectButton);
-                                
-                            } else {
-
-                            if (html.find('#server-button').length > 0) return;
-    
-                            const serverSelectButton = $(\`
-                                <button id="server-button" data-action="home">
-                                    <i class="fas fa-server"></i> Return to Server Select
-                                </button>
-                            \`);
-                            serverSelectButton.on('click', () => window.api.returnToServerSelect());
-                            html.find('#settings-access').append(serverSelectButton);
-                            }
-                        });
-                    }  
-                waitForFoundryReady();
-            `);
     }
   });
 

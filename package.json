@@ -62,6 +62,7 @@
     "test:login": "electron scripts/test-foundry-login.cjs",
     "test:updater": "node scripts/test-updater.cjs",
     "test:loading": "electron scripts/test-world-loading.cjs",
+    "test:server-select": "electron scripts/test-server-select.cjs",
     "test:detach": "node scripts/test-detached-windows.cjs",
     "test:graphics": "node scripts/test-graphics-recovery.cjs",
     "test:graphics:relaunch": "node scripts/test-graphics-relaunch.cjs",
