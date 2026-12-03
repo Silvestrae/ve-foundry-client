@@ -6,7 +6,7 @@ All notable VE Foundry Client changes are tracked here from `1.0.0` onward.
 
 ### Fixed
 
-- On Windows, VE can now recover when a graphics crash leaves the Foundry map blank. A message explains what happened and gives you 10 seconds to cancel before VE reopens the world with OpenGL. If you have other VE windows open, it asks before closing them.
+- On Windows, a graphics crash could leave the Foundry map blank. We saw this when loading a scene with Ember’s Dynamic Tokens. VE now explains what happened and gives you 10 seconds to cancel before it reopens the world with OpenGL. If you have other VE windows open, it asks before closing them.
 
 ### Added
 
