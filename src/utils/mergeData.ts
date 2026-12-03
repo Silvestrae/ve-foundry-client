@@ -49,6 +49,8 @@ export async function mergeAppData(
     disableHardwareAcceleration:
       imported.disableHardwareAcceleration ??
       existing.disableHardwareAcceleration,
+    automaticGraphicsRecovery:
+      imported.automaticGraphicsRecovery ?? existing.automaticGraphicsRecovery,
   };
 
   return merged;

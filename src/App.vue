@@ -76,6 +76,7 @@ const appConfig = ref<AppConfigurationForm>({
   shareSessionBetweenWindows: false,
   enableChromiumDiagnostics: false,
   disableHardwareAcceleration: false,
+  automaticGraphicsRecovery: true,
   forceXWayland: false,
   enableDiscordRp: true,
 });
@@ -104,6 +105,7 @@ async function loadAppConfigIntoForm() {
     shareSessionBetweenWindows: cfg.shareSessionWindows ?? false,
     enableChromiumDiagnostics: cfg.chromiumDiagnosticsEnabled ?? false,
     disableHardwareAcceleration: cfg.disableHardwareAcceleration ?? false,
+    automaticGraphicsRecovery: cfg.automaticGraphicsRecovery ?? true,
     forceXWayland: cfg.forceXWayland ?? false,
     enableDiscordRp: cfg.discordRP ?? true,
   };
@@ -182,6 +184,7 @@ async function handleReset() {
     shareSessionBetweenWindows: false,
     enableChromiumDiagnostics: false,
     disableHardwareAcceleration: false,
+    automaticGraphicsRecovery: true,
     enableDiscordRp: true,
   };
 
@@ -198,6 +201,7 @@ async function handleReset() {
   current.shareSessionWindows = undefined;
   current.chromiumDiagnosticsEnabled = undefined;
   current.disableHardwareAcceleration = undefined;
+  current.automaticGraphicsRecovery = undefined;
 
   window.api.setFullScreen(false);
   const closeButton = document.querySelector(

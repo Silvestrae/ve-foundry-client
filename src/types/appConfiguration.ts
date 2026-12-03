@@ -16,6 +16,7 @@ export interface AppConfigurationForm {
   shareSessionBetweenWindows: boolean;
   enableChromiumDiagnostics: boolean;
   disableHardwareAcceleration: boolean;
+  automaticGraphicsRecovery: boolean;
   forceXWayland: boolean;
   enableDiscordRp: boolean;
 }

@@ -52,6 +52,24 @@ import {
 } from "./utils/worldLoadingScreen";
 import worldLoadingIcon from "./icons/desktop.png?inline";
 import { createWorldLoadTimeStore } from "./utils/worldLoadTimes";
+import { showGraphicsRestartCountdown } from "./utils/graphicsRestartDialog";
+import {
+  confirmLostCanvas,
+  createWorldGraphicsStore,
+  graphicsServerKey,
+  graphicsStatusUrl,
+  isGraphicsCrash,
+  lostCanvasScript,
+  noticeScript,
+  recoveryGameUrl,
+  recoveryNotice,
+  rememberedNotice,
+  renderedWorldScript,
+  recoverySwitch,
+  saveRecoveryTarget,
+  takeRecoveryTarget,
+  type RecoveryTarget,
+} from "./utils/graphicsRecovery";
 import type { ImportedLoginRecord } from "./utils/importLoginRecords";
 import {
   getHostedAuthenticationProviderFromUrl,
@@ -332,7 +350,8 @@ function assertTrustedClientRenderer(senderUrl: string) {
   if (
     !app.isPackaged &&
     MAIN_WINDOW_VITE_DEV_SERVER_URL &&
-    senderUrl.startsWith(MAIN_WINDOW_VITE_DEV_SERVER_URL)
+    URL.parse(senderUrl)?.origin ===
+      new URL(MAIN_WINDOW_VITE_DEV_SERVER_URL).origin
   ) {
     return;
   }
@@ -1005,7 +1024,7 @@ function closeWorldLoadingOverlay(webContentsId: number) {
   if (overlay && !overlay.isDestroyed()) overlay.destroy();
 }
 
-function showWorldLoadingOverlay(win: BrowserWindow) {
+function showWorldLoadingOverlay(win: BrowserWindow, graphicsRecovery = false) {
   if (win.isDestroyed() || !isFoundryGameUrl(win.webContents.getURL())) return;
 
   const webContentsId = win.webContents.id;
@@ -1030,6 +1049,7 @@ function showWorldLoadingOverlay(win: BrowserWindow) {
     .digest("hex");
 
   const worldName =
+    (graphicsRecovery && recoveryLaunch?.worldName) ||
     windowsData[win.webContents.id]?.selectedServerName?.trim() ||
     "Foundry world";
   const themeConfig = getThemeConfig();
@@ -1072,6 +1092,8 @@ function showWorldLoadingOverlay(win: BrowserWindow) {
   };
   const overlayHtml = createWorldLoadingHtml({
     worldName,
+    graphicsRecovery,
+    remembered: graphicsRecovery && recoveryLaunch?.remembered,
     iconUrl: worldLoadingIcon,
     backgroundColor,
     accentColor,
@@ -2247,21 +2269,57 @@ if (!isSingleInstance) {
 }
 
 const windowsData = {} as WindowsData;
+const worldGraphics = createWorldGraphicsStore(app.getPath("userData"));
 
+function savedRecoveryGame(id: GameId) {
+  if (!isGameId(id)) return undefined;
+  return getAppConfig().games?.find((game) => (game.id ?? game.name) === id);
+}
+
+let recoveryLaunch: RecoveryTarget | null = null;
+if (isSingleInstance && process.platform === "win32") {
+  try {
+    const target = takeRecoveryTarget(
+      app.getPath("userData"),
+      app.commandLine.getSwitchValue(recoverySwitch),
+    );
+    const config = getAppConfig();
+    const saved = target && savedRecoveryGame(target.gameId);
+    if (
+      target &&
+      saved?.url &&
+      recoveryGameUrl(saved.url, target.url) === target.url &&
+      (!target.remembered ||
+        worldGraphics
+          .list(graphicsServerKey(target.gameId, saved.url))
+          .some(
+            (entry) =>
+              entry.worldId === target.worldId && entry.url === target.url,
+          )) &&
+      config.automaticGraphicsRecovery !== false &&
+      !config.disableHardwareAcceleration
+    ) {
+      recoveryLaunch = target;
+      app.commandLine.appendSwitch("use-gl", "angle");
+      app.commandLine.appendSwitch("use-angle", "gl");
+    }
+  } catch (err) {
+    log.warn("[graphics] Could not restore the interrupted game", err);
+  }
+}
+
+const sessionNumbers = new WeakMap<Electron.Session, number>();
 let partitionId: number = 0;
 
-function getSession(): Electron.Session {
-  // Read user config
-  const { shareSessionWindows } = getAppConfig();
-  if (shareSessionWindows) {
-    // All windows share the same session
+function getSession(restoredNumber?: number): Electron.Session {
+  if (restoredNumber === undefined && getAppConfig().shareSessionWindows)
     return session.defaultSession;
-  }
-  // Current behavior : new partition for each window
-  const partitionIdTemp = partitionId;
-  partitionId++;
-  if (partitionIdTemp === 0) return session.defaultSession;
-  return session.fromPartition(`persist:${partitionIdTemp}`, { cache: true });
+  const number = restoredNumber ?? partitionId;
+  partitionId = Math.max(partitionId, number + 1);
+  if (number === 0) return session.defaultSession;
+  const result = session.fromPartition(`persist:${number}`, { cache: true });
+  sessionNumbers.set(result, number);
+  return result;
 }
 
 function getHostedSession(service: HostedService, gameId: GameId) {
@@ -2269,6 +2327,310 @@ function getHostedSession(service: HostedService, gameId: GameId) {
   return session.fromPartition(`persist:ve-hosted-${profileKey}`, {
     cache: true,
   });
+}
+
+function applySavedSessionDataPath() {
+  const cachePath = getUserData().cachePath;
+  if (!isPortableWindows && cachePath) {
+    app.setPath(
+      "sessionData",
+      path.resolve(app.getPath("userData"), cachePath),
+    );
+  }
+}
+
+function openInitialWindow() {
+  const target = recoveryLaunch;
+  if (!target) return createWindow();
+  const saved = savedRecoveryGame(target.gameId);
+  if (!saved?.url || !recoveryGameUrl(saved.url, target.url))
+    return createWindow();
+  const service = getHostedServiceFromUrl(saved.url);
+  if (target.partition === "hosted" && !service) return createWindow();
+  // These partitions were originally opened after the launcher applied the
+  // user's cache directory. Reopen them against that same cookie/storage path.
+  if (target.partition !== 0) applySavedSessionDataPath();
+  const localSession =
+    target.partition === "hosted"
+      ? getHostedSession(service!, target.gameId)
+      : getSession(target.partition);
+  const win = createWindow({
+    initialUrl: target.url,
+    localSession,
+    graphicsRecovery: true,
+    windowData: {
+      gameId: target.gameId,
+      selectedServerName: saved.name,
+      autoLogin: target.autoLogin && saved.autoLoginEnabled !== false,
+      ...(service
+        ? { hostedService: service, hostedServiceUrl: saved.url }
+        : {}),
+    },
+  });
+  if (target.remembered) {
+    // The launcher stopped before its usual launch actions. Run them once now.
+    for (const favorite of saved.autorunFavorites ?? []) {
+      const destination = getFavoriteTarget(favorite);
+      if (!destination) continue;
+      if (isFileFavorite(favorite))
+        void shell.openPath(destination).catch(console.error);
+      else openUrlInDefaultBrowser(destination);
+    }
+    if (getAppConfig().discordRP) {
+      startRichPresenceSocket();
+      void enableRichPresence(win.webContents.id);
+    }
+  }
+  return win;
+}
+
+async function rememberRenderedWorld(
+  win: BrowserWindow,
+  target: RecoveryTarget,
+) {
+  if (target.remembered || !target.worldId) return;
+  const saved = savedRecoveryGame(target.gameId);
+  if (
+    !saved?.url ||
+    recoveryGameUrl(saved.url, win.webContents.getURL()) !== target.url
+  )
+    return;
+  const world = await win.webContents.executeJavaScript(
+    renderedWorldScript(target.worldId),
+  );
+  if (
+    world?.worldId !== target.worldId ||
+    reportedOpenGLFailure ||
+    win.isDestroyed() ||
+    recoveryGameUrl(saved.url, win.webContents.getURL()) !== target.url ||
+    savedRecoveryGame(target.gameId)?.url !== saved.url ||
+    !graphicsRecoveryEnabled()
+  )
+    return;
+  worldGraphics.remember(
+    graphicsServerKey(target.gameId, saved.url),
+    target.url,
+    world,
+  );
+}
+
+const probingGraphics = new WeakSet<BrowserWindow>();
+let graphicsRestartPending = false;
+let reportedOpenGLFailure = false;
+
+async function readGraphicsDiagnostic(
+  contents: Electron.WebContents,
+  script: string,
+): Promise<unknown> {
+  let timer: NodeJS.Timeout;
+  try {
+    return await Promise.race([
+      contents.executeJavaScript(script),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), 1500);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readLostCanvas(contents: Electron.WebContents) {
+  return (await readGraphicsDiagnostic(contents, lostCanvasScript)) === true;
+}
+
+function graphicsRecoveryEnabled() {
+  if (process.platform !== "win32" || !app.isReady() || graphicsRestartPending)
+    return false;
+  const config = getAppConfig();
+  return (
+    config.automaticGraphicsRecovery !== false &&
+    !config.disableHardwareAcceleration &&
+    !app.commandLine.hasSwitch("disable-gpu") &&
+    (recoveryLaunch !== null ||
+      (!app.commandLine.hasSwitch("use-angle") &&
+        !app.commandLine.hasSwitch("use-gl")))
+  );
+}
+
+function checkGraphicsRecovery() {
+  if (!graphicsRecoveryEnabled()) return;
+  // A single GPU exit can affect every open window. Only one should offer a restart.
+  const incident = { handled: false };
+  for (const win of windows) {
+    if (win.isDestroyed() || probingGraphics.has(win)) continue;
+    const url = win.webContents.getURL();
+    const data = windowsData[win.webContents.id];
+    const saved = savedRecoveryGame(data?.gameId);
+    const resumeUrl = saved?.url && recoveryGameUrl(saved.url, url);
+    if (!resumeUrl || !data) continue;
+    const localSession = win.webContents.session;
+    const partition =
+      localSession === session.defaultSession
+        ? 0
+        : (sessionNumbers.get(localSession) ??
+          (data.hostedService ? "hosted" : undefined));
+    if (partition === undefined) continue;
+    const target: RecoveryTarget = {
+      gameId: data.gameId,
+      url: resumeUrl,
+      partition,
+      autoLogin: data.resumeAutoLogin ?? data.autoLogin,
+    };
+    probingGraphics.add(win);
+    void handleGraphicsCrash(win, url, target, incident)
+      .catch((err) =>
+        log.warn("[graphics] Could not recover the game display", err),
+      )
+      .finally(() => probingGraphics.delete(win));
+  }
+}
+
+async function handleGraphicsCrash(
+  win: BrowserWindow,
+  url: string,
+  target: RecoveryTarget,
+  incident: { handled: boolean },
+) {
+  const contents = win.webContents;
+  let navigated = false;
+  const onNavigation = (
+    event: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>,
+  ) => {
+    if (event.isMainFrame && !event.isSameDocument) navigated = true;
+  };
+  contents.on("did-start-navigation", onNavigation);
+  const sameGame = () =>
+    !navigated && !win.isDestroyed() && contents.getURL() === url;
+  try {
+    const lost = await confirmLostCanvas(
+      () => readLostCanvas(contents),
+      sameGame,
+    );
+    if (!lost || incident.handled || !sameGame() || !graphicsRecoveryEnabled())
+      return;
+    incident.handled = true;
+    const worldId = await readGraphicsDiagnostic(
+      contents,
+      "globalThis.game?.world?.id",
+    ).catch((): null => null);
+    if (!sameGame() || !graphicsRecoveryEnabled()) return;
+    if (
+      typeof worldId === "string" &&
+      worldId.length > 0 &&
+      worldId.length <= 256
+    )
+      target.worldId = worldId;
+    if (recoveryLaunch) {
+      const saved = savedRecoveryGame(target.gameId);
+      if (target.worldId && saved?.url) {
+        worldGraphics.forget(
+          graphicsServerKey(target.gameId, saved.url),
+          target.worldId,
+        );
+      }
+      if (!reportedOpenGLFailure) {
+        reportedOpenGLFailure = true;
+        await contents.executeJavaScript(
+          noticeScript(
+            "The game map stopped drawing again while using OpenGL. VE has stopped automatic recovery for this session. You can open this world in your browser.",
+          ),
+        );
+      }
+      return;
+    }
+
+    await restartForGraphics(win, target, sameGame, () =>
+      readLostCanvas(contents),
+    );
+  } finally {
+    if (!contents.isDestroyed())
+      contents.removeListener("did-start-navigation", onNavigation);
+  }
+}
+
+async function restartForGraphics(
+  win: BrowserWindow,
+  target: RecoveryTarget,
+  stillCurrent: () => boolean,
+  verify: (prompted: boolean) => Promise<boolean>,
+) {
+  if (graphicsRestartPending) return true;
+  const contents = win.webContents;
+  graphicsRestartPending = true;
+  let quitting = false;
+  try {
+    if (!target.remembered) {
+      // A stuck world-loading overlay may still cover the game after a GPU exit.
+      closeWorldLoadingOverlay(contents.id);
+      if (!(await showGraphicsRestartCountdown(win))) return true;
+      if (!stillCurrent() || getAppConfig().automaticGraphicsRecovery === false)
+        return false;
+    }
+    const others = BrowserWindow.getAllWindows().some(
+      (other) =>
+        other !== win &&
+        other !== hostedLauncherWindows.get(win) &&
+        other !== favoritesPopupWindow &&
+        ![...worldLoadingOverlays.values()].includes(other) &&
+        !other.webContents.getURL().startsWith("devtools://"),
+    );
+    if (others) {
+      const name =
+        savedRecoveryGame(target.gameId)?.name || "the selected game";
+      const { response } = await dialog.showMessageBox(win, {
+        type: "warning",
+        title: "Restart VE with OpenGL?",
+        message: target.remembered
+          ? "VE previously needed OpenGL to draw this world."
+          : "The graphics process stopped and the game map is still blank.",
+        detail: `Restarting VE will close your other windows and reopen ${name} with OpenGL for this session. Save any work in your other windows first.`,
+        buttons: ["Restart VE", "Keep windows open"],
+        defaultId: 1,
+        cancelId: 1,
+      });
+      if (response !== 0) return true;
+    }
+    if (
+      !stillCurrent() ||
+      getAppConfig().automaticGraphicsRecovery === false ||
+      !(await verify(others))
+    )
+      return false;
+    contents.session.flushStorageData();
+    await contents.session.cookies.flushStore();
+    if (!stillCurrent()) return false;
+    const token = saveRecoveryTarget(app.getPath("userData"), target);
+    const args = process.argv
+      .slice(1)
+      .filter((arg) => !arg.startsWith(`--${recoverySwitch}=`));
+    args.push(`--${recoverySwitch}=${token}`);
+    // Relaunch after the old windows close. The portable distribution must
+    // restart its outer executable; its extracted binary is temporary.
+    const execPath = isPortableWindows
+      ? process.env.PORTABLE_EXECUTABLE_FILE
+      : undefined;
+    const relaunch = () => app.relaunch({ args, execPath });
+    const cancelRelaunch = () => {
+      app.removeListener("will-quit", relaunch);
+      graphicsRestartPending = false;
+      for (const window of BrowserWindow.getAllWindows()) {
+        window.webContents.removeListener(
+          "will-prevent-unload",
+          cancelRelaunch,
+        );
+      }
+    };
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.once("will-prevent-unload", cancelRelaunch);
+    }
+    app.once("will-quit", relaunch);
+    quitting = true;
+    app.quit();
+    return true;
+  } finally {
+    if (!quitting) graphicsRestartPending = false;
+  }
 }
 
 function getSavedWindowBounds(): WindowBounds {
@@ -2350,6 +2712,7 @@ type CreateWindowOptions = {
   initialUrl?: string;
   windowData?: WindowData;
   launcherWindow?: BrowserWindow;
+  graphicsRecovery?: boolean;
 };
 
 function createWindow(options: CreateWindowOptions = {}): BrowserWindow {
@@ -2373,6 +2736,8 @@ function createWindow(options: CreateWindowOptions = {}): BrowserWindow {
   const webContentsId = win.webContents.id;
   windowsData[webContentsId] =
     options.windowData ?? ({ autoLogin: true } as WindowData);
+  windowsData[webContentsId].resumeAutoLogin =
+    windowsData[webContentsId].autoLogin;
   if (options.launcherWindow) {
     hostedLauncherWindows.set(win, options.launcherWindow);
   }
@@ -2435,7 +2800,31 @@ function createWindow(options: CreateWindowOptions = {}): BrowserWindow {
     win.webContents.getUserAgent().replace("Electron", ""),
   );
   win.webContents.on("dom-ready", () => {
-    showWorldLoadingOverlay(win);
+    showWorldLoadingOverlay(win, options.graphicsRecovery);
+    if (options.graphicsRecovery && recoveryLaunch) {
+      const url = URL.parse(win.webContents.getURL());
+      if (
+        url?.origin === new URL(recoveryLaunch.url).origin &&
+        /\/(game|join|auth)\/?$/.test(url.pathname)
+      ) {
+        const inGame = isFoundryGameUrl(url.href);
+        const explanation = recoveryLaunch.remembered
+          ? rememberedNotice
+          : recoveryNotice;
+        const message = inGame
+          ? explanation
+          : explanation + " Sign in to rejoin your world.";
+        void win.webContents
+          .executeJavaScript(noticeScript(message))
+          .catch(() => {});
+        if (inGame) {
+          options.graphicsRecovery = false;
+          void rememberRenderedWorld(win, recoveryLaunch).catch((err) =>
+            log.warn("[graphics] Could not remember the recovered world", err),
+          );
+        }
+      }
+    }
   });
   win.webContents.on("did-start-loading", () => {
     const wd = windowsData[win.webContents.id];
@@ -3250,6 +3639,7 @@ function installAppProcessDiagnostics() {
   });
 
   app.on("child-process-gone", (_event, details) => {
+    if (isGraphicsCrash(details)) checkGraphicsRecovery();
     logChromiumDiagnostic("app.child-process-gone", {
       processType: details.type,
       reason: details.reason,
@@ -3492,20 +3882,12 @@ app.whenReady().then(async () => {
   const userDataPath = getUserDataPath();
   const isFirstUser = !fs.existsSync(userDataPath);
 
-  mainWindow = createWindow();
+  mainWindow = openInitialWindow();
   setUpdateWindow(mainWindow);
   logChromiumDiagnosticsSessionStart(mainWindow);
 
-  // Configure cache/session
-  const userData = getUserData();
-  if (!isPortableWindows && userData.cachePath) {
-    // make sure it’s absolute, e.g. under app.getPath('userData')
-    const absoluteCachePath = path.isAbsolute(userData.cachePath)
-      ? userData.cachePath
-      : path.join(app.getPath("userData"), userData.cachePath);
-
-    app.setPath("sessionData", absoluteCachePath);
-  }
+  if (!recoveryLaunch || recoveryLaunch.partition === 0)
+    applySavedSessionDataPath();
 
   // After rendering index, we notify on migration status
   mainWindow.webContents.once("did-finish-load", async () => {
@@ -3545,6 +3927,8 @@ app.whenReady().then(async () => {
         });
     }
 
+    // Import and welcome prompts belong to the launcher, not the recovered game.
+    if (recoveryLaunch) return;
     if (migrationResult === "success") {
       notifyMainWindow(`Your user data has been successfully migrated`);
       console.log("Migration successful");
@@ -3572,9 +3956,121 @@ ipcMain.on("enable-discord-rpc", (event) => {
   enableRichPresence(event.sender.id);
 });
 
+function graphicsLauncher(event: Electron.IpcMainInvokeEvent) {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (
+    !win ||
+    !windows.has(win) ||
+    event.senderFrame !== event.sender.mainFrame
+  ) {
+    throw new Error("Graphics preferences are available in the VE launcher.");
+  }
+  assertTrustedClientRenderer(event.senderFrame.url);
+  return win;
+}
+
+ipcMain.handle("remembered-graphics-worlds", (event, id: GameId) => {
+  graphicsLauncher(event);
+  const saved = savedRecoveryGame(id);
+  if (process.platform !== "win32" || !saved?.url) return [];
+  return worldGraphics
+    .list(graphicsServerKey(id, saved.url))
+    .map(({ worldId, worldName }) => ({ worldId, worldName }));
+});
+
+ipcMain.handle(
+  "forget-world-graphics",
+  (event, id: GameId, worldId: string) => {
+    graphicsLauncher(event);
+    const saved = savedRecoveryGame(id);
+    return (
+      !!saved?.url &&
+      worldGraphics.forget(graphicsServerKey(id, saved.url), worldId)
+    );
+  },
+);
+
+async function prepareWorldGraphics(
+  event: Electron.IpcMainInvokeEvent,
+  id: GameId,
+) {
+  const win = graphicsLauncher(event);
+  if (graphicsRestartPending) return true;
+  if (recoveryLaunch || !graphicsRecoveryEnabled()) return false;
+  const saved = savedRecoveryGame(id);
+  if (!saved?.url) return false;
+  const launcherUrl = event.sender.getURL();
+  const stillHere = () =>
+    !win.isDestroyed() && event.sender.getURL() === launcherUrl;
+  try {
+    const server = graphicsServerKey(id, saved.url);
+    const known = worldGraphics.list(server);
+    if (!known.length) return false;
+    const endpoint = graphicsStatusUrl(saved.url);
+    if (!endpoint) return false;
+    const service = getHostedServiceFromUrl(saved.url);
+    const localSession = service
+      ? getHostedSession(service, id)
+      : event.sender.session;
+    const readActiveWorld = async () => {
+      const response = await localSession.fetch(endpoint, {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      return data?.active === true && typeof data.world === "string"
+        ? (data.world as string)
+        : null;
+    };
+    const active = await readActiveWorld();
+    const match = known.find((world) => world.worldId === active);
+    if (!match || !stillHere() || !recoveryGameUrl(saved.url, match.url))
+      return false;
+    const partition = service
+      ? "hosted"
+      : localSession === session.defaultSession
+        ? 0
+        : sessionNumbers.get(localSession);
+    if (partition === undefined) return false;
+    return await restartForGraphics(
+      win,
+      {
+        gameId: id,
+        url: match.url,
+        partition,
+        autoLogin: saved.autoLoginEnabled !== false,
+        worldId: active,
+        worldName: match.worldName,
+        remembered: true,
+      },
+      stillHere,
+      async (prompted) => {
+        return (
+          savedRecoveryGame(id)?.url === saved.url &&
+          worldGraphics
+            .list(server)
+            .some((entry) => entry.worldId === active) &&
+          (!prompted || (await readActiveWorld()) === active)
+        );
+      },
+    );
+  } catch (err) {
+    log.warn(
+      "[graphics] Could not confirm the remembered world; using normal launch",
+      err,
+    );
+    return false;
+  }
+}
+
+ipcMain.handle("prepare-world-graphics", prepareWorldGraphics);
+
 ipcMain.on("open-game", (e, gId, gameName: string, autoLogin = true) => {
   windowsData[e.sender.id].gameId = gId;
   windowsData[e.sender.id].autoLogin = autoLogin;
+  windowsData[e.sender.id].resumeAutoLogin = autoLogin;
   windowsData[e.sender.id].selectedServerName = gameName;
   delete windowsData[e.sender.id].hostedService;
   delete windowsData[e.sender.id].hostedServiceUrl;

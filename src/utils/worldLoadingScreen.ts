@@ -1,5 +1,7 @@
 export interface WorldLoadingScreenOptions {
   worldName: string;
+  graphicsRecovery?: boolean;
+  remembered?: boolean;
   iconUrl: string;
   backgroundColor: string;
   accentColor: string;
@@ -207,8 +209,9 @@ export function createWorldLoadingHtml(options: WorldLoadingScreenOptions) {
   <section id="ve-world-loading-banner" role="status" aria-live="polite" aria-label="Loading your Foundry world">
     <div class="content">
       <img class="icon" alt="VE Desktop" draggable="false">
-      <h1>Loading your game<span class="ellipsis" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></h1>
+      <h1>${options.graphicsRecovery ? "Opening your game with OpenGL" : "Loading your game"}<span class="ellipsis" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span></h1>
       <p class="world" data-loading-heading></p>
+      ${options.graphicsRecovery ? `<p class="message">${options.remembered ? "VE is using OpenGL because it previously recovered this world’s map on this PC." : "The graphics process stopped drawing the map. VE restarted with OpenGL and will remember this choice if the map renders successfully."}</p>` : ""}
       <section class="activity" aria-label="Loading progress">
         <ol class="checkpoints" aria-label="Loading checkpoints" aria-live="off">
           ${worldLoadingCheckpoints.map((checkpoint, index) => `<li><span class="step-number">${index + 1}/${worldLoadingCheckpoints.length}</span><span class="step-label">${checkpoint.label}</span></li>`).join("\n")}

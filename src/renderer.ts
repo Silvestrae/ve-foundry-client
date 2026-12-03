@@ -50,6 +50,7 @@ let lastParticleOptions: ParticleOptions | null = null;
 let games: GameConfig[] = [];
 let favorites: FavoriteConfig[] = [];
 let editingFavoriteId: GameId | null = null;
+let rememberedGraphicsLoadToken = 0;
 let selectedFavoriteIconOverrideUrl = "";
 let draggedGameItem: HTMLElement | null = null;
 let draggedGamePlaceholder: HTMLElement | null = null;
@@ -533,6 +534,12 @@ const serverSettingsDisableRefreshField = document.querySelector(
 const serverSettingsAutoLoginField = document.querySelector(
   "#server-settings-auto-login",
 ) as HTMLInputElement;
+const rememberedGraphicsPanel = document.querySelector(
+  "#remembered-graphics-panel",
+) as HTMLElement;
+const rememberedGraphicsList = document.querySelector(
+  "#remembered-graphics-list",
+) as HTMLUListElement;
 const serverAutorunList = document.querySelector(
   "#server-autorun-list",
 ) as HTMLElement;
@@ -553,6 +560,7 @@ const addServerAutorunButton = document.querySelector(
 ) as HTMLButtonElement;
 
 function closeServerSettings() {
+  rememberedGraphicsLoadToken += 1;
   editingServerId = null;
   editingServerAutorunItems = [];
   editingHostedService = null;
@@ -561,6 +569,74 @@ function closeServerSettings() {
   hostedCredentialsPasswordField.value = "";
   hostedCredentialsSection.classList.add("hidden-display");
   serverSettingsModal.classList.add("hidden-display");
+  rememberedGraphicsPanel.classList.add("hidden-display");
+  rememberedGraphicsList.replaceChildren();
+}
+
+async function loadRememberedGraphicsWorlds(gameId: GameId, token: number) {
+  try {
+    const worlds = await window.api.rememberedGraphicsWorlds(gameId);
+    if (token !== rememberedGraphicsLoadToken || editingServerId !== gameId) {
+      return;
+    }
+
+    rememberedGraphicsList.replaceChildren();
+    rememberedGraphicsPanel.classList.toggle(
+      "hidden-display",
+      worlds.length === 0,
+    );
+    for (const world of worlds) {
+      const item = document.createElement("li");
+      item.className = "remembered-graphics-item";
+      const name = document.createElement("span");
+      name.textContent = world.worldName || world.worldId;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Try standard graphics again";
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        try {
+          const forgotten = await window.api.forgetWorldGraphics(
+            gameId,
+            world.worldId,
+          );
+          if (!forgotten) throw new Error("Preference was not removed");
+          if (
+            token !== rememberedGraphicsLoadToken ||
+            editingServerId !== gameId
+          ) {
+            return;
+          }
+          await loadRememberedGraphicsWorlds(gameId, token);
+          showNotification(
+            `VE will try standard graphics for ${world.worldName || "this world"} after you restart the client.`,
+          );
+        } catch (error) {
+          console.error("Could not clear remembered graphics mode:", error);
+          if (
+            token === rememberedGraphicsLoadToken &&
+            editingServerId === gameId
+          ) {
+            button.disabled = false;
+            showNotification(
+              "Could not update this world’s graphics preference",
+            );
+          }
+        }
+      });
+      item.append(name, button);
+      rememberedGraphicsList.append(item);
+    }
+  } catch (error) {
+    console.error("Could not load remembered graphics worlds:", error);
+    if (token === rememberedGraphicsLoadToken && editingServerId === gameId) {
+      rememberedGraphicsPanel.classList.remove("hidden-display");
+      rememberedGraphicsList.replaceChildren();
+      const item = document.createElement("li");
+      item.textContent = "Could not load saved graphics preferences.";
+      rememberedGraphicsList.append(item);
+    }
+  }
 }
 
 async function syncHostedCredentialsSection(rawUrl: string, force = false) {
@@ -2195,13 +2271,28 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!game) return;
 
     editingServerId = game.id ?? game.name;
+    const graphicsLoadToken = ++rememberedGraphicsLoadToken;
+    rememberedGraphicsPanel.classList.add("hidden-display");
+    rememberedGraphicsList.replaceChildren();
     const loginData = (await window.api.userData(
       game.id ?? game.name,
     )) as GameUserDataDecrypted;
+    if (
+      graphicsLoadToken !== rememberedGraphicsLoadToken ||
+      editingServerId !== (game.id ?? game.name)
+    ) {
+      return;
+    }
 
     serverSettingsNameField.value = game.name;
     serverSettingsUrlField.value = game.url;
     await syncHostedCredentialsSection(game.url, true);
+    if (
+      graphicsLoadToken !== rememberedGraphicsLoadToken ||
+      editingServerId !== (game.id ?? game.name)
+    ) {
+      return;
+    }
     serverSettingsUserField.value = loginData.user;
     serverSettingsPasswordField.value = loginData.password;
     serverSettingsAdminPasswordField.value = loginData.adminPassword;
@@ -2223,6 +2314,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
     serverSettingsModal.classList.remove("hidden-display");
     serverSettingsNameField.focus();
+    void loadRememberedGraphicsWorlds(game.id ?? game.name, graphicsLoadToken);
   }
 
   document.addEventListener("click", (event) => {
@@ -3257,6 +3349,7 @@ async function createGameItem(game: GameConfig) {
         savedGame?.autoLoginEnabled ?? game.autoLoginEnabled ?? true;
       const gameId = game.id ?? game.name;
       const hostedService = getHostedServiceFromUrl(game.url);
+      if (await window.api.prepareWorldGraphics(gameId)) return;
       openAutorunItems(savedGame?.autorunFavorites ?? game.autorunFavorites);
       await refreshServerButtonBackground(li, game);
       await refreshServerMetadataOnLaunch(li, savedGame ?? game, appConfig);

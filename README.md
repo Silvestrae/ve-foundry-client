@@ -244,12 +244,17 @@ Client settings include:
 - Notification duration
 - Fullscreen behavior
 - Session sharing between windows
+- Hardware acceleration and automatic graphics recovery on Windows
 - Linux XWayland compatibility mode (requires an app restart)
 - Server status display
 - Server status refresh rate
 - Discord Rich Presence
 
 Saving client settings does not remove your servers, favourites, theme, layout choices, or saved window position.
+
+On Windows, **Automatically Recover Graphics** is on by default in Client Settings and requires hardware acceleration. If a graphics crash leaves the map blank, a dialog over the game explains what happened and counts down ten seconds before VE reopens the world with OpenGL. Choose **Cancel** to keep the current session open. If other windows would close, VE also asks for confirmation. It reuses your server profile and auto-login preference. Foundry may still ask you to sign in.
+
+Once VE sees the recovered world draw its map, it remembers that world on this PC. The next time you open its server, VE checks which world is active. If it matches, VE switches to OpenGL before loading the map and explains why. If it can’t confirm a match, the game opens normally. Choose **Try standard graphics again** for that world in server settings to clear the preference, or turn off **Automatically Recover Graphics** to disable both automatic recovery and remembered switches.
 
 ![client settings modal](docs/screenshots/clientsettings.png)
 

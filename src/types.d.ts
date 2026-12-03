@@ -52,6 +52,7 @@ type AppConfig = {
   shareSessionWindows?: boolean;
   chromiumDiagnosticsEnabled?: boolean;
   disableHardwareAcceleration?: boolean;
+  automaticGraphicsRecovery?: boolean;
   forceXWayland?: boolean;
   windowBounds?: WindowBounds;
 };
@@ -155,6 +156,8 @@ type HostedGameLaunchData = {
 type WindowData = {
   gameId: GameId;
   autoLogin: boolean;
+  // Preserve the launcher's login choice after Foundry consumes the first login attempt.
+  resumeAutoLogin?: boolean;
   selectedServerName?: string;
   hostedService?: HostedService;
   hostedServiceUrl?: string;

@@ -2,6 +2,16 @@
 
 All notable VE Foundry Client changes are tracked here from `1.0.0` onward.
 
+## 1.0.38 - 2026-12-03
+
+### Fixed
+
+- On Windows, VE can now recover when a graphics crash leaves the Foundry map blank. A message explains what happened and gives you 10 seconds to cancel before VE reopens the world with OpenGL. If you have other VE windows open, it asks before closing them.
+
+### Added
+
+- Once the map draws successfully with OpenGL, VE remembers that world on your PC and uses OpenGL the next time you open it. You can choose **Try standard graphics again** in the server’s settings or turn off **Automatically Recover Graphics** in Client Settings.
+
 ## 1.0.37 - 2026-11-13
 
 ### Security

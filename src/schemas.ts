@@ -98,6 +98,7 @@ export const AppConfigSchema = z.object({
   shareSessionWindows: z.boolean().optional().prefault(false),
   chromiumDiagnosticsEnabled: z.boolean().optional().prefault(false),
   disableHardwareAcceleration: z.boolean().optional().prefault(false),
+  automaticGraphicsRecovery: z.boolean().optional().prefault(true),
   forceXWayland: z.boolean().optional().prefault(false),
   windowBounds: WindowBoundsSchema.optional(),
 });

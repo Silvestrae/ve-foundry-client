@@ -19,6 +19,10 @@ export type ServerBackgroundData = {
   cleared?: boolean;
 };
 
+export type RememberedGraphicsWorld = {
+  worldId: string;
+  worldName: string;
+};
 
 // type SendChannels = "toMain" | "open-game" | "save-user-data" | "app-version" | "cache-path" | "clear-cache";
 // type ReceiveChannels = "fromMain" | "save-user-data" | "app-version" | "cache-path";
@@ -46,10 +50,7 @@ export type ContextBridgeApi = {
     gameId: GameId,
   ) => Promise<HostedCredentials>;
   saveHostedCredentials: (data: HostedCredentials) => Promise<void>;
-  clearHostedProfile: (
-    service: HostedService,
-    gameId: GameId,
-  ) => Promise<void>;
+  clearHostedProfile: (service: HostedService, gameId: GameId) => Promise<void>;
   saveLoginRecords: (records: Record<string, ImportedLoginRecord>) => void;
   openGame: (
     id: number | string,
@@ -57,6 +58,14 @@ export type ContextBridgeApi = {
     autoLogin?: boolean,
   ) => void;
   openHostedGame: (data: HostedGameLaunchData) => Promise<void>;
+  prepareWorldGraphics: (gameId: string | number) => Promise<boolean>;
+  rememberedGraphicsWorlds: (
+    gameId: string | number,
+  ) => Promise<RememberedGraphicsWorld[]>;
+  forgetWorldGraphics: (
+    gameId: string | number,
+    worldId: string,
+  ) => Promise<boolean>;
   clearCache: () => void;
   saveAppConfig: (data: Partial<AppConfig>) => Promise<void>;
   saveThemeConfig: (data: ThemeConfig) => void;
@@ -174,7 +183,11 @@ const exposedApi: ContextBridgeApi = {
     return ipcRenderer.invoke("save-hosted-credentials", data) as Promise<void>;
   },
   clearHostedProfile(service: HostedService, gameId: GameId) {
-    return ipcRenderer.invoke("clear-hosted-profile", service, gameId) as Promise<void>;
+    return ipcRenderer.invoke(
+      "clear-hosted-profile",
+      service,
+      gameId,
+    ) as Promise<void>;
   },
   saveLoginRecords(records: Record<string, ImportedLoginRecord>) {
     ipcRenderer.send("save-login-records", records);
@@ -184,6 +197,24 @@ const exposedApi: ContextBridgeApi = {
   },
   openHostedGame(data: HostedGameLaunchData) {
     return ipcRenderer.invoke("open-hosted-game", data) as Promise<void>;
+  },
+  prepareWorldGraphics(gameId: string | number) {
+    return ipcRenderer.invoke(
+      "prepare-world-graphics",
+      gameId,
+    ) as Promise<boolean>;
+  },
+  rememberedGraphicsWorlds(gameId: string | number) {
+    return ipcRenderer.invoke("remembered-graphics-worlds", gameId) as Promise<
+      RememberedGraphicsWorld[]
+    >;
+  },
+  forgetWorldGraphics(gameId: string | number, worldId: string) {
+    return ipcRenderer.invoke(
+      "forget-world-graphics",
+      gameId,
+      worldId,
+    ) as Promise<boolean>;
   },
   clearCache() {
     ipcRenderer.send("clear-cache");
@@ -250,7 +281,11 @@ const exposedApi: ContextBridgeApi = {
     ipcRenderer.invoke("open-user-data-folder") as Promise<string>,
   showMenu: () => ipcRenderer.invoke("show-menu") as Promise<string>,
   pingServer: (url: string, gameId?: GameId) =>
-    ipcRenderer.invoke("ping-server", url, gameId) as Promise<ServerStatusData | null>,
+    ipcRenderer.invoke(
+      "ping-server",
+      url,
+      gameId,
+    ) as Promise<ServerStatusData | null>,
   serverBackground: (url: string, options?: ServerBackgroundOptions) =>
     ipcRenderer.invoke(
       "server-background",

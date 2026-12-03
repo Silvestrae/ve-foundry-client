@@ -1518,6 +1518,52 @@ body:not(.main-edit-mode) .favorite-open-button {
   line-height: 1.25;
 }
 
+.remembered-graphics-panel {
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  margin-top: 0.5rem;
+  padding-top: 0.65rem;
+}
+
+.remembered-graphics-panel h3 {
+  font-family: var(--font-secondary);
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.remembered-graphics-panel p {
+  font-size: 0.82rem;
+  line-height: 1.35;
+  margin: 0 0 0.5rem;
+  opacity: 0.82;
+}
+
+#remembered-graphics-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.remembered-graphics-item {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: space-between;
+}
+
+.remembered-graphics-item span {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.remembered-graphics-item button {
+  font-size: 0.82rem;
+  padding: 0.35rem 0.55rem;
+}
+
 .server-settings-actions {
   display: grid;
   gap: 0.75rem;

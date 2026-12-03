@@ -185,6 +185,39 @@
                 </el-tooltip>
               </div>
 
+              <div
+                v-if="isWindows"
+                class="automatic-graphics-recovery-field field"
+              >
+                <label class="switch-label" for="automatic-graphics-recovery-toggle">
+                  Automatically Recover Graphics
+                </label>
+                <el-tooltip placement="bottom">
+                  <template #content
+                    >If a graphics crash leaves the map blank, VE reopens the
+                    world with OpenGL. When that works, VE remembers the world
+                    on this PC and uses OpenGL next time. Requires hardware
+                    acceleration.</template
+                  >
+                  <el-switch
+                    v-model="form.automaticGraphicsRecovery"
+                    :disabled="form.disableHardwareAcceleration"
+                    aria-label="Automatically Recover Graphics"
+                    class="mt-2"
+                    size="large"
+                    style="
+                      margin-left: 24px;
+                      --el-switch-on-color: var(--color-accent);
+                      --el-switch-off-color: #000000;
+                    "
+                    inline-prompt
+                    :active-icon="Check"
+                    :inactive-icon="Close"
+                    id="automatic-graphics-recovery-toggle"
+                  />
+                </el-tooltip>
+              </div>
+
               <div class="xwayland-field field">
                 <label class="switch-label">Use XWayland Compatibility</label>
                 <el-tooltip placement="bottom">
@@ -433,6 +466,8 @@ import { reactive, watch } from "vue";
 import { Check, Close } from "@element-plus/icons-vue";
 import type { AppConfigurationForm } from "../types/appConfiguration";
 
+const isWindows = window.api.platform === "win32";
+
 const props = defineProps<{
   modelValue: AppConfigurationForm;
   visible: boolean;
@@ -467,6 +502,7 @@ const form = reactive<AppConfigurationForm>({
   shareSessionBetweenWindows: false,
   enableChromiumDiagnostics: false,
   disableHardwareAcceleration: false,
+  automaticGraphicsRecovery: true,
   forceXWayland: false,
   enableDiscordRp: true,
 });
