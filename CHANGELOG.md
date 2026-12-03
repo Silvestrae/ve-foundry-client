@@ -2,6 +2,16 @@
 
 All notable VE Foundry Client changes are tracked here from `1.0.0` onward.
 
+## 1.0.39 - 2026-12-04
+
+### Security
+
+- Fixed 21 security vulnerabilities in VE Client’s WebSocket library and build tools.
+
+### Fixed
+
+- Restored **Return to Server Select** below **Log Out** in Foundry’s Settings sidebar, including in Ember on Foundry v14.
+
 ## 1.0.38 - 2026-12-03
 
 ### Fixed
